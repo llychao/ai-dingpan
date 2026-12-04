@@ -134,7 +134,6 @@ public class MainActivity extends Activity {
             watchLoaded = false;
             loadWatch();
         }
-        if (Repo.Store.notifyOn(this)) WatchService.start(this);
     }
 
     @Override
@@ -2268,7 +2267,7 @@ public class MainActivity extends Activity {
     private View buildSettingsPage() {
         ScrollView sv = pageScroll();
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
-        pageHeader(root, "设置", "Ai盯盘 v1.0.15 · 数据与盯盘偏好", false);
+        pageHeader(root, "设置", "Ai盯盘 v1.0.16 · 数据与盯盘偏好", false);
 
         LinearLayout source = Ui.card(this);
         source.addView(Ui.bold(this, "数据源与兜底", 15, Ui.TEXT));
@@ -2318,40 +2317,9 @@ public class MainActivity extends Activity {
         root.addView(refresh);
         root.addView(Ui.spacer(this, 14));
 
-        LinearLayout notify = Ui.card(this);
-        LinearLayout nr = Ui.row(this);
-        LinearLayout nb = Ui.col(this);
-        nb.addView(Ui.bold(this, "后台盯盘提醒", 15, Ui.TEXT));
-        nb.addView(Ui.tv(this, "自选股涨跌速达 2% / 触及涨跌停 / 资金快速流入流出时通知（任一即提醒）。", 10.5f, Ui.SUB, false));
-        nr.addView(nb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final Switch sw = new Switch(this);
-        sw.setChecked(Repo.Store.notifyOn(this));
-        sw.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.GOLD));
-        nr.addView(sw);
-        notify.addView(nr);
-        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
-                if (isChecked) {
-                    if (Build.VERSION.SDK_INT >= 33
-                            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
-                        return;
-                    }
-                    Repo.Store.setNotify(MainActivity.this, true);
-                    WatchService.start(MainActivity.this);
-                    Toast.makeText(MainActivity.this, "已开启后台盯盘", Toast.LENGTH_SHORT).show();
-                } else {
-                    Repo.Store.setNotify(MainActivity.this, false);
-                    WatchService.stop(MainActivity.this);
-                }
-            }
-        });
-        root.addView(notify);
-        root.addView(Ui.spacer(this, 14));
-
         LinearLayout test = Ui.card(this);
         test.addView(Ui.bold(this, "数据源自测", 15, Ui.TEXT));
-        test.addView(Ui.tv(this, "逐个请求开盘啦、同花顺、财联社，检查当前网络下的可用性。",
+        test.addView(Ui.tv(this, "逐个检测数据源与兜底块中的全部来源：开盘啦、东方财富、同花顺、财联社、腾讯。",
                 10.5f, Ui.SUB, false));
         TextView tb = Ui.ghostAction(this, testing ? "检测中…" : "开始检测");
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -2397,7 +2365,7 @@ public class MainActivity extends Activity {
 
         LinearLayout about = Ui.card(this);
         about.addView(Ui.bold(this, "关于 Ai盯盘", 15, Ui.TEXT));
-        about.addView(Ui.tv(this, "版本 1.0.15 · 包名 com.dsh.aidingpan\n"
+        about.addView(Ui.tv(this, "版本 1.0.16 · 包名 com.dsh.aidingpan\n"
                 + "数据来自公开行情接口，仅供学习与看盘参考，不构成任何投资建议。\n"
                 + "行情有延迟风险，请以券商交易软件为准。", 10.5f, Ui.SUB, false));
         root.addView(about);
@@ -2441,24 +2409,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    // ================================================================ 通知权限 / 路由
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == 1001) {
-            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (ok) {
-                Repo.Store.setNotify(this, true);
-                WatchService.start(this);
-                Toast.makeText(this, "通知已开启，后台盯盘启动", Toast.LENGTH_SHORT).show();
-            } else {
-                Repo.Store.setNotify(this, false);
-                Toast.makeText(this, "没有通知权限，无法后台提醒", Toast.LENGTH_SHORT).show();
-            }
-            renderCurrent();
-        }
-    }
+    // ================================================================ 路由
 
     private void openStock(String code, String name) {
         Intent i = new Intent(this, StockDetailActivity.class);

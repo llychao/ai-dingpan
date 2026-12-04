@@ -84,9 +84,13 @@ public class StockDetailActivity extends Activity {
     private void build() {
         LinearLayout root = Ui.col(this);
         root.setBackgroundColor(Ui.BG);
-        ScrollView sv = new ScrollView(this);
-        sv.setFillViewport(true);
-        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        Ui.PullScrollView sv = new Ui.PullScrollView(this);
+        sv.setOnRefresh(new Ui.PullScrollView.OnRefresh() {
+            public void onRefresh() {
+                showLoading();
+                load();
+            }
+        });
         LinearLayout page = Ui.col(this);
         page.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 28));
 

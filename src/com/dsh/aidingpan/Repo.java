@@ -2538,8 +2538,11 @@ final class Repo {
         out.add(testIndex());
         out.add(testSectors());
         out.add(testLive());
+        out.add(testEastmoney());
         out.add(testThs());
+        out.add(testClsMarket());
         out.add(testCls());
+        out.add(testTencent());
         return out;
     }
 
@@ -2590,6 +2593,48 @@ final class Repo {
         }
     }
 
+    private static String testEastmoney() {
+        long t = System.currentTimeMillis();
+        try {
+            String body = Http.get("https://push2ex.eastmoney.com/getTopicZTPool"
+                            + "?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=1"
+                            + "&sort=fbt%3Aasc&date=" + dateCompact(),
+                    3500, Http.UA_WEB, "https://quote.eastmoney.com/");
+            Object root = Json.parse(body);
+            Map<String, Object> data = Json.map(Json.map(root).get("data"));
+            boolean ok = data != null;
+            return (ok ? "✓ " : "✗ ") + "东方财富涨停池  " + (ok ? "正常" : "空数据")
+                    + "  " + (System.currentTimeMillis() - t) + "ms";
+        } catch (Exception e) {
+            return "✗ 东方财富涨停池  " + e.getMessage();
+        }
+    }
+
+    private static String testClsMarket() {
+        long t = System.currentTimeMillis();
+        try {
+            Block<int[]> b = loadBreadth();
+            boolean ok = b.ok && b.data != null && b.data.length >= 5;
+            return (ok ? "✓ " : "✗ ") + "财联社市场概况  " + (ok ? "正常" : "空数据")
+                    + "  " + (System.currentTimeMillis() - t) + "ms";
+        } catch (Exception e) {
+            return "✗ 财联社市场概况  " + e.getMessage();
+        }
+    }
+
+    private static String testTencent() {
+        long t = System.currentTimeMillis();
+        try {
+            String body = Http.get("https://qt.gtimg.cn/q=sh000001", 3000, Http.UA_WEB,
+                    "https://gu.qq.com/");
+            boolean ok = body != null && body.contains("~");
+            return (ok ? "✓ " : "✗ ") + "腾讯行情  " + (ok ? "正常" : "空数据")
+                    + "  " + (System.currentTimeMillis() - t) + "ms";
+        } catch (Exception e) {
+            return "✗ 腾讯行情  " + e.getMessage();
+        }
+    }
+
     private static String testThs() {
         long t = System.currentTimeMillis();
         try {
@@ -2605,9 +2650,9 @@ final class Repo {
     private static String testCls() {
         long t = System.currentTimeMillis();
         try {
-            List<LiveRow> rows = clsLive();
+            List<LiveRow> rows = clsFocusLive();
             boolean ok = !rows.isEmpty();
-            return (ok ? "✓ " : "✗ ") + "财联社电报  " + (ok ? "正常" : "空数据")
+            return (ok ? "✓ " : "✗ ") + "财联社焦点看盘  " + (ok ? "正常" : "空数据")
                     + "  " + (System.currentTimeMillis() - t) + "ms";
         } catch (Exception e) {
             return "✗ 财联社电报  " + e.getMessage();
