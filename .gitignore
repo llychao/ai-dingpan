@@ -1,0 +1,14 @@
+# build output
+build/
+*.apk
+*.idsig
+*.class
+
+# local signing material
+debug.keystore
+*.keystore
+*.jks
+
+# working screenshots / scratch
+*-crop.png
+*.log

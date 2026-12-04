@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ai盯盘</string>
+    <string name="watch_channel">盯盘提醒</string>
+    <string name="watch_channel_desc">自选股异动与盘面极端变化提醒</string>
+    <string name="watch_title">Ai盯盘正在运行</string>
+    <string name="watch_text">正在盯住自选股与盘面异动</string>
+</resources>
