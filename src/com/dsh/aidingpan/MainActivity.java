@@ -1574,9 +1574,11 @@ public class MainActivity extends Activity {
     }
 
     private View buildWatchPage() {
+        LinearLayout outer = Ui.col(this);
         ScrollView sv = pageScroll();
         watchScrollView = sv;
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
+        root.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 28));
 
         LinearLayout top = Ui.row(this);
         top.setGravity(Gravity.TOP);
@@ -1614,9 +1616,14 @@ public class MainActivity extends Activity {
                 renderCurrent();
             }
         }));
-        top.setPadding(0, 0, Ui.dp(this, 50), 0);
-        root.addView(top);
-        root.addView(Ui.spacer(this, 13));
+        top.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 50), Ui.dp(this, 8));
+        top.setBackgroundColor(Ui.BG);
+        outer.addView(top);
+        outer.addView(Ui.line(this), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
+        outer.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(Ui.spacer(this, 4));
 
         if (watchEdit) root.addView(buildWatchToolbar());
 
@@ -1633,14 +1640,14 @@ public class MainActivity extends Activity {
                 public void run() { showAddStockDialog(); }
             });
             root.addView(empty);
-            return sv;
+            return outer;
         }
 
         if (watchRows == null) {
             LinearLayout loading = emptyCard(watchLoading ? "正在加载分时预览" : "等待行情",
                     "正在批量获取换手、量比、分时走势和风口概念。", null, null);
             root.addView(loading);
-            return sv;
+            return outer;
         }
 
         List<QuoteRow> display = displayWatchRows();
@@ -1664,7 +1671,7 @@ public class MainActivity extends Activity {
 
         TextView addBottom = Ui.tv(this, "＋  添加自选股", 13, Ui.GOLD, true);
         addBottom.setGravity(Gravity.CENTER_VERTICAL);
-        addBottom.setPadding(Ui.dp(this, 4), Ui.dp(this, 15), 0, Ui.dp(this, 10));
+        addBottom.setPadding(Ui.dp(this, 12), Ui.dp(this, 15), Ui.dp(this, 12), Ui.dp(this, 10));
         Ui.click(addBottom, new Runnable() {
             public void run() { showAddStockDialog(); }
         });
@@ -1672,7 +1679,7 @@ public class MainActivity extends Activity {
 
         TextView note = Ui.tv(this, "换手、量比来自腾讯分时；风口概念来自财联社；行情仅供参考。",
                 9.5f, Ui.MUTED, false);
-        note.setPadding(0, Ui.dp(this, 2), 0, 0);
+        note.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), 0);
         root.addView(note);
 
         sv.getViewTreeObserver().addOnScrollChangedListener(new android.view.ViewTreeObserver.OnScrollChangedListener() {
@@ -1689,7 +1696,7 @@ public class MainActivity extends Activity {
                 if (watchScrollView != null) watchScrollView.scrollTo(0, watchScroll);
             }
         });
-        return sv;
+        return outer;
     }
 
     private void appendWatchRows() {
@@ -2384,7 +2391,7 @@ public class MainActivity extends Activity {
         ScrollView sv = pageScroll();
         if (sv instanceof Ui.PullScrollView) ((Ui.PullScrollView) sv).setRefreshEnabled(false);
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
-        pageHeader(root, "设置", "Ai盯盘 v1.0.38 · 数据与盯盘偏好", false, false);
+        pageHeader(root, "设置", "Ai盯盘 v1.0.42 · 数据与盯盘偏好", false, false);
 
         LinearLayout source = Ui.card(this);
         source.addView(Ui.bold(this, "数据源与兜底", 15, Ui.TEXT));
@@ -2482,7 +2489,7 @@ public class MainActivity extends Activity {
 
         LinearLayout about = Ui.card(this);
         about.addView(Ui.bold(this, "关于 Ai盯盘", 15, Ui.TEXT));
-        about.addView(Ui.tv(this, "版本 1.0.38 · 包名 com.dsh.aidingpan", 10.5f, Ui.SUB, false));
+        about.addView(Ui.tv(this, "版本 1.0.42 · 包名 com.dsh.aidingpan", 10.5f, Ui.SUB, false));
         TextView dev = Ui.tv(this, "开发者 GitHub：@llychao/ai-dingpan", 10.5f, Ui.BLUE, true);
         dev.setPadding(0, Ui.dp(this, 6), 0, 0);
         Ui.click(dev, new Runnable() {

@@ -1,4 +1,4 @@
-# Ai盯盘 v1.0.38
+# Ai盯盘 v1.0.42
 
 包名 `com.dsh.aidingpan`，minSdk 24 / targetSdk 33，本地 debug keystore 签名。
 
