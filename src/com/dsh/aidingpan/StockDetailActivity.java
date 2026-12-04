@@ -38,6 +38,8 @@ public class StockDetailActivity extends Activity {
 
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private QuoteRow quote;
+    private double mainFlow = Double.NaN;
+    private String heroConcepts = "";
     private MinuteData minute;
     private KlineBundle klines;
     private int kType = 0;
@@ -199,6 +201,7 @@ public class StockDetailActivity extends Activity {
     }
 
     private void showLoading() {
+        heroConcepts = "";
         body.removeAllViews();
         heroHost = addHost();
         minuteHost = addHost();
@@ -210,7 +213,7 @@ public class StockDetailActivity extends Activity {
         fill(shortHost, loadingCard("短线精灵加载中…", 54));
         fill(klineHost, loadingCard("K 线加载中…", 90));
         fill(conceptHost, loadingCard("所属概念加载中…", 64));
-        TextView dis = Ui.tv(this, "行情来自公开接口，可能有延迟；资金博弈为按分钟涨跌估算，不构成投资建议。", 10, Ui.MUTED, false);
+        TextView dis = Ui.tv(this, "数据来源：个股报价为开盘啦/同花顺/财联社；分时、资金博弈与 K 线为腾讯财经；主力净额为财联社个股资金流；总市值、换手率用腾讯行情校正。数据可能有延迟，不构成投资建议。", 10, Ui.MUTED, false);
         dis.setPadding(0, Ui.dp(this, 10), 0, 0);
         body.addView(dis);
     }
@@ -277,12 +280,31 @@ public class StockDetailActivity extends Activity {
                 });
             }
         });
+        io.execute(new Runnable() {
+            public void run() {
+                double f = Double.NaN;
+                try { f = Repo.loadMainInflow(code); } catch (Throwable ignored) { }
+                final double ff = f;
+                runOnUiThread(new Runnable() {
+                    public void run() { onMainFlow(ff); }
+                });
+            }
+        });
+    }
+
+    private void onMainFlow(double f) {
+        if (Double.isNaN(f)) return;
+        mainFlow = f;
+        if (quote == null) return;
+        quote.mainInflow = f;
+        fill(heroHost, buildHero(quote));
     }
 
     private void onQuote(QuoteRow q) {
         quote = q;
         if (q != null) {
-            if (minute != null && Double.isNaN(q.mainInflow)) q.mainInflow = minute.mainInflow;
+            if (!Double.isNaN(mainFlow)) q.mainInflow = mainFlow;
+            else if (minute != null && Double.isNaN(q.mainInflow)) q.mainInflow = minute.mainInflow;
             title.setText(q.name == null || q.name.isEmpty() ? (name.isEmpty() ? code : name) : q.name);
             subtitle.setText(" · " + market());
             fill(heroHost, buildHero(q));
@@ -318,13 +340,19 @@ public class StockDetailActivity extends Activity {
             q.src = "腾讯财经";
             if (title != null) title.setText(q.name);
         }
-        if (quote != null && Double.isNaN(quote.mainInflow)) {
+        if (quote != null && !Double.isNaN(mainFlow)) {
+            quote.mainInflow = mainFlow;
+            fill(heroHost, buildHero(quote));
+        } else if (quote != null && Double.isNaN(quote.mainInflow)) {
             quote.mainInflow = m.mainInflow;
             fill(heroHost, buildHero(quote));
         }
         fill(minuteHost, buildMinuteCard(q));
         fill(shortHost, buildShortCard());
-        if (quote != null && Double.isNaN(quote.mainInflow)) {
+        if (quote != null && !Double.isNaN(mainFlow)) {
+            quote.mainInflow = mainFlow;
+            fill(heroHost, buildHero(quote));
+        } else if (quote != null && Double.isNaN(quote.mainInflow)) {
             quote.mainInflow = m.mainInflow;
             fill(heroHost, buildHero(quote));
         }
@@ -337,6 +365,26 @@ public class StockDetailActivity extends Activity {
 
     private void onConcept(ConceptBundle c) {
         concepts = c;
+        StringBuilder cb = new StringBuilder();
+        if (c != null) {
+            for (ConceptRow r : c.kpl) {
+                if (r.name == null || r.name.isEmpty()) continue;
+                if (cb.indexOf(r.name) >= 0) continue;
+                if (cb.length() > 0) cb.append(" · ");
+                cb.append(r.name);
+                if (cb.length() > 18) break;
+            }
+            if (cb.length() == 0) {
+                for (ConceptRow r : c.ths) {
+                    if (r.name == null || r.name.isEmpty()) continue;
+                    if (cb.length() > 0) cb.append(" · ");
+                    cb.append(r.name);
+                    if (cb.length() > 18) break;
+                }
+            }
+        }
+        heroConcepts = cb.toString();
+        if (quote != null) fill(heroHost, buildHero(quote));
         fill(conceptHost, buildConceptCard());
     }
 
@@ -349,6 +397,7 @@ public class StockDetailActivity extends Activity {
         nameRow.addView(Ui.pill(this, q.src == null || q.src.isEmpty() ? "—" : q.src, Ui.BLUE, 0xFF14202C));
         hero.addView(nameRow);
 
+
         LinearLayout priceRow = Ui.row(this);
         priceRow.setPadding(0, Ui.dp(this, 10), 0, 0);
         priceRow.setGravity(Gravity.BOTTOM);
@@ -356,7 +405,25 @@ public class StockDetailActivity extends Activity {
         TextView pct = Ui.bold(this, "  " + Ui.pct(q.pct), 16, Ui.pctColor(q.pct));
         pct.setPadding(0, 0, 0, Ui.dp(this, 5));
         priceRow.addView(pct);
+        boolean inlineConcept = !heroConcepts.isEmpty() && heroConcepts.length() <= 10;
+        if (inlineConcept) {
+            View spc = new View(this);
+            priceRow.addView(spc, new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
+            TextView hc = Ui.tv(this, "风口 " + heroConcepts, 9f, Ui.GOLD, false);
+            hc.setGravity(Gravity.END);
+            hc.setPadding(0, 0, 0, Ui.dp(this, 5));
+            priceRow.addView(hc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
         hero.addView(priceRow);
+        if (!heroConcepts.isEmpty() && !inlineConcept) {
+            LinearLayout conceptRow = Ui.row(this);
+            conceptRow.setGravity(Gravity.END);
+            conceptRow.setPadding(0, Ui.dp(this, 4), 0, 0);
+            TextView hc = Ui.tv(this, "风口 " + heroConcepts, 9.5f, Ui.GOLD, false);
+            hc.setGravity(Gravity.END);
+            conceptRow.addView(hc);
+            hero.addView(conceptRow);
+        }
 
         LinearLayout data = Ui.row(this);
         data.setPadding(0, Ui.dp(this, 15), 0, 0);
@@ -367,7 +434,7 @@ public class StockDetailActivity extends Activity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         data.addView(metric("最低", Ui.price(q.low), Ui.DOWN),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        data.addView(metric("昨收", Ui.price(q.prevClose), Ui.SUB),
+        data.addView(metric("流通市值", q.marketCap > 0 ? Ui.amount(q.marketCap / 1e8) : "—", Ui.SUB),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hero.addView(data);
 
@@ -379,15 +446,15 @@ public class StockDetailActivity extends Activity {
         data2.addView(metric("主力净流入", Double.isNaN(main) ? "—"
                         : (main >= 0 ? "+" : "") + Ui.money(main),
                 Double.isNaN(main) ? Ui.MUTED : Ui.pctColor(main)),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         data2.addView(metric("成交额", Ui.money(q.amount), Ui.TEXT),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         data2.addView(metric("换手率", Double.isNaN(q.turnover) ? "—"
                         : String.format(Locale.CHINA, "%.2f%%", q.turnover), Ui.TEXT),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         data2.addView(metric("量比", Double.isNaN(q.volRatio) ? "—"
                         : String.format(Locale.CHINA, "%.2f", q.volRatio), Ui.TEXT),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f));
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hero.addView(data2);
         return hero;
     }

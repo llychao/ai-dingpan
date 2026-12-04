@@ -65,6 +65,7 @@ final class LhbRow {
     int streak = 0;
     boolean threeDay = false;
     final List<String> tags = new ArrayList<>();
+    final List<String> concepts = new ArrayList<>();
 }
 
 final class SeatRow {
@@ -115,8 +116,10 @@ final class QuoteRow {
     double turnover = Double.NaN;
     double volRatio = Double.NaN;
     double mainInflow = Double.NaN;
+    double marketCap = 0;
     final List<Double> spark = new ArrayList<>();
     String src = "";
+    String concepts = "";
 }
 
 final class StockSuggest {
@@ -310,6 +313,7 @@ final class ConceptStock {
     String code = "";
     String name = "";
     String desc = "";
+    String concepts = "";
     String limitType = "";   // 封板形态:一字板/T字板/大长腿/换手板 等(按封板时间与换手率推断)
     String boards = "";      // 连板描述:首板 / 4天3板
     double price = Double.NaN;
@@ -317,6 +321,10 @@ final class ConceptStock {
     double marketCap = 0;
     double mainInflow = Double.NaN;
     double heat = Double.NaN;
+    double volRatio = Double.NaN;
+    double amount = 0;
+    int leadNum = 0;         // 财联社领涨次数
+    int weight = 0;          // 财联社权重
     double sealAmount = 0;   // 封单额
     long sealTime = 0;       // 首次封板时间戳(秒)
     boolean core = false;

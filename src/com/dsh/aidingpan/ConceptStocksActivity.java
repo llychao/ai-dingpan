@@ -29,6 +29,7 @@ public class ConceptStocksActivity extends Activity {
     private String stock = "";
     private String source = "财联社";
     private String fallback = "";
+    private final Map<String, String> conceptMap = new HashMap<>();
     private boolean fallbackUsed = false;
     private String dataSrc = "";
     private double pct = 0;
@@ -41,6 +42,8 @@ public class ConceptStocksActivity extends Activity {
     private boolean sortAsc = false;
     private String limitBoard = "";
     private boolean loadingData;
+    private boolean mainLoaded = false;
+    private boolean mainLoading = false;
     private LinearLayout listBox;
     private TextView countView;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -63,6 +66,13 @@ public class ConceptStocksActivity extends Activity {
         stock = getIntent().getStringExtra("stock");
         source = getIntent().getStringExtra("source");
         fallback = getIntent().getStringExtra("fallback");
+        String conceptData = getIntent().getStringExtra("concepts");
+        if (conceptData != null) {
+            for (String line : conceptData.split("\\n")) {
+                String[] p = line.split("\\|", 2);
+                if (p.length == 2 && !p[0].isEmpty()) conceptMap.put(p[0], p[1]);
+            }
+        }
         pct = getIntent().getDoubleExtra("pct", 0);
         if (name == null) name = "概念";
         if (code == null) code = "";
@@ -83,9 +93,10 @@ public class ConceptStocksActivity extends Activity {
     private void build() {
         LinearLayout root = Ui.col(this);
         root.setBackgroundColor(Ui.BG);
-        ScrollView sv = new ScrollView(this);
-        sv.setFillViewport(true);
-        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        Ui.PullScrollView sv = new Ui.PullScrollView(this);
+        sv.setOnRefresh(new Ui.PullScrollView.OnRefresh() {
+            public void onRefresh() { load(true); }
+        });
         LinearLayout page = Ui.col(this);
         page.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 28));
 
@@ -154,6 +165,9 @@ public class ConceptStocksActivity extends Activity {
         final TextView byPct = sortBtn("涨幅 ↓", 0);
         final TextView byMain = sortBtn("主力净流入", 1);
         final TextView byHeat = sortBtn("换手率", 2);
+        final boolean clsFields = "财联社".equals(source);
+        final TextView byLead = clsFields ? sortBtn("领涨次数", 3) : null;
+        final TextView byWeight = clsFields ? sortBtn("权重", 4) : null;
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.leftMargin = Ui.dp(this, 7);
@@ -166,33 +180,96 @@ public class ConceptStocksActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp3.leftMargin = Ui.dp(this, 5);
         sortRow.addView(byHeat, slp3);
+        if (byLead != null) {
+            LinearLayout.LayoutParams slp4 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp4.leftMargin = Ui.dp(this, 5);
+            sortRow.addView(byLead, slp4);
+            LinearLayout.LayoutParams slp5 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp5.leftMargin = Ui.dp(this, 5);
+            sortRow.addView(byWeight, slp5);
+        }
         Ui.click(byPct, new Runnable() {
             public void run() {
                 if (sortMode == 0) sortAsc = !sortAsc; else { sortMode = 0; sortAsc = false; }
-                updateSort(byPct, byMain, byHeat);
+                updateSort(byPct, byMain, byHeat, byLead, byWeight);
                 reloadSorted();
             }
         });
         Ui.click(byMain, new Runnable() {
             public void run() {
                 if (sortMode == 1) sortAsc = !sortAsc; else { sortMode = 1; sortAsc = false; }
-                updateSort(byPct, byMain, byHeat);
-                reloadSorted();
+                updateSort(byPct, byMain, byHeat, byLead, byWeight);
+                if (!mainLoaded && "开盘啦".equals(source)) loadMainThenSort();
+                else reloadSorted();
             }
         });
         Ui.click(byHeat, new Runnable() {
             public void run() {
                 if (sortMode == 2) sortAsc = !sortAsc; else { sortMode = 2; sortAsc = false; }
-                updateSort(byPct, byMain, byHeat);
+                updateSort(byPct, byMain, byHeat, byLead, byWeight);
                 reloadSorted();
             }
-        });
-        body.addView(sortRow);
+        });        if (byLead != null) {
+            Ui.click(byLead, new Runnable() {
+                public void run() {
+                    if (sortMode == 3) sortAsc = !sortAsc; else { sortMode = 3; sortAsc = false; }
+                    updateSort(byPct, byMain, byHeat, byLead, byWeight);
+                    reloadSorted();
+                }
+            });
+            Ui.click(byWeight, new Runnable() {
+                public void run() {
+                    if (sortMode == 4) sortAsc = !sortAsc; else { sortMode = 4; sortAsc = false; }
+                    updateSort(byPct, byMain, byHeat, byLead, byWeight);
+                    reloadSorted();
+                }
+            });
+        }
+        HorizontalScrollView sortScroll = new HorizontalScrollView(this);
+        sortScroll.setHorizontalScrollBarEnabled(false);
+        sortScroll.addView(sortRow);
+        body.addView(sortScroll);
         body.addView(Ui.spacer(this, 8));
 
         listBox = Ui.col(this);
         body.addView(listBox);
         listBox.addView(empty("正在读取成份股…", false));
+    }
+
+    private boolean hasMain(List<ConceptStock> list) {
+        if (list == null) return false;
+        for (ConceptStock s : list) if (!Double.isNaN(s.mainInflow)) return true;
+        return false;
+    }
+
+    private void loadMainThenSort() {
+        if (mainLoading) return;
+        mainLoading = true;
+        if (countView != null) countView.setText("读取主力…");
+        final List<ConceptStock> snapshot = rows;
+        io.execute(new Runnable() {
+            public void run() {
+                Repo.loadMainFlows(snapshot);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        mainLoading = false;
+                        mainLoaded = true;
+                        rows = snapshot;
+                        renderRows();
+                    }
+                });
+            }
+        });
+    }
+
+    private void applyConcepts(List<ConceptStock> list) {
+        if (list == null || conceptMap.isEmpty()) return;
+        for (ConceptStock s : list) {
+            String c = conceptMap.get(s.code);
+            if (c != null) s.concepts = c;
+        }
     }
 
     private void load() {
@@ -207,6 +284,8 @@ public class ConceptStocksActivity extends Activity {
             if (cached != null && System.currentTimeMillis() - cached.ts < 60000L) {
                 rows = new ArrayList<>(cached.rows);
                 dataSrc = cached.src;
+                applyConcepts(rows);
+                mainLoaded = hasMain(rows);
                 renderRows();
                 return;
             }
@@ -274,6 +353,8 @@ public class ConceptStocksActivity extends Activity {
                     public void run() {
                         rows = fetched;
                         dataSrc = usedSrc;
+                        applyConcepts(rows);
+                        mainLoaded = hasMain(rows);
                         if (!rows.isEmpty()) {
                             CacheEntry ce = new CacheEntry();
                             ce.ts = System.currentTimeMillis();
@@ -347,9 +428,13 @@ public class ConceptStocksActivity extends Activity {
         final int dir = sortAsc ? 1 : -1;
         java.util.Collections.sort(filtered, new java.util.Comparator<ConceptStock>() {
             public int compare(ConceptStock a, ConceptStock b) {
-                if (sortMode == 1 || sortMode == 2) {
-                    double av = sortMode == 1 ? a.mainInflow : a.heat;
-                    double bv = sortMode == 1 ? b.mainInflow : b.heat;
+                if (sortMode >= 1 && sortMode <= 4) {
+                    double av = sortMode == 1 ? a.mainInflow
+                            : sortMode == 2 ? a.heat
+                            : sortMode == 3 ? a.leadNum : a.weight;
+                    double bv = sortMode == 1 ? b.mainInflow
+                            : sortMode == 2 ? b.heat
+                            : sortMode == 3 ? b.leadNum : b.weight;
                     boolean an = Double.isNaN(av), bn = Double.isNaN(bv);
                     if (an != bn) return an ? 1 : -1;
                     if (an) return 0;
@@ -412,7 +497,7 @@ public class ConceptStocksActivity extends Activity {
             LinearLayout r2 = Ui.row(this);
             r2.setPadding(0, Ui.dp(this, 3), 0, 0);
             boolean isLimitMode = "涨停池".equals(source) || "跌停池".equals(source);
-            r2.addView(Ui.tv(this, "现价 " + Ui.price(s.price), 10, Ui.SUB, false));
+            r2.addView(Ui.tv(this, "现价 " + Ui.price(s.price), 10, Ui.pctColor(s.pct), false));
             if (isLimitMode) {
                 // 涨停/跌停模式:去掉流通市值,改为展示涨停类型 / 几天几板 / 封单额
                 if (!s.limitType.isEmpty()) {
@@ -434,24 +519,80 @@ public class ConceptStocksActivity extends Activity {
                     r2.addView(Ui.tv(this, "封单 " + Ui.money(s.sealAmount)
                             + (s.sealTime > 0 ? " · " + Repo.hm(s.sealTime) : ""), 10, Ui.MUTED, false), lp);
                 }
+                row.addView(r2);
+                LinearLayout r3 = Ui.row(this);
+                r3.setPadding(0, Ui.dp(this, 4), 0, 0);
+                if (!Double.isNaN(s.heat)) {
+                    r3.addView(Ui.tv(this, "换手 " + String.format(Locale.CHINA, "%.2f%%", s.heat),
+                            10, Ui.MUTED, false));
+                }
+                if (!Double.isNaN(s.volRatio)) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.leftMargin = Ui.dp(this, 12);
+                    r3.addView(Ui.tv(this, "量比 " + String.format(Locale.CHINA, "%.2f", s.volRatio),
+                            10, Ui.MUTED, false), lp);
+                }
+                if (s.amount > 0) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.leftMargin = Ui.dp(this, 12);
+                    r3.addView(Ui.tv(this, "成交 " + Ui.money(s.amount), 10, Ui.MUTED, false), lp);
+                }
+                if (s.marketCap > 0) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    lp.leftMargin = Ui.dp(this, 12);
+                    r3.addView(Ui.tv(this, "总市值 " + Ui.amount(s.marketCap / 1e8),
+                            10, Ui.MUTED, false), lp);
+                }
+                if (r3.getChildCount() > 0) row.addView(r3);
             } else {
-                r2.addView(Ui.tv(this, "   流通市值 " + Ui.amount(s.marketCap / 1e8), 10, Ui.MUTED, false));
-                r2.addView(Ui.tv(this, "   主力 " + (Double.isNaN(s.mainInflow) ? "--"
-                        : (s.mainInflow >= 0 ? "+" : "") + Ui.money(s.mainInflow)), 10,
-                        Double.isNaN(s.mainInflow) ? Ui.MUTED : Ui.pctColor(s.mainInflow), false));
+                r2.addView(Ui.tv(this, "   总市值 " + Ui.amount(s.marketCap / 1e8), 10, Ui.MUTED, false));
+                if (!Double.isNaN(s.mainInflow)) {
+                    r2.addView(Ui.tv(this, "   主力 " + (s.mainInflow >= 0 ? "+" : "") + Ui.money(s.mainInflow),
+                            10, Ui.pctColor(s.mainInflow), false));
+                }
+                boolean clsExtra = s.leadNum > 0 || s.weight > 0;
+                if (!clsExtra && !Double.isNaN(s.heat)) {
+                    r2.addView(Ui.tv(this, "   换手 " + String.format(Locale.CHINA, "%.2f%%", s.heat),
+                            10, Ui.MUTED, false));
+                }
+                row.addView(r2);
+                if (clsExtra) {
+                    LinearLayout r3 = Ui.row(this);
+                    r3.setPadding(0, Ui.dp(this, 4), 0, 0);
+                    if (s.leadNum > 0) {
+                        r3.addView(Ui.tv(this, "领涨 " + s.leadNum + "次", 10, Ui.GOLD, false));
+                    }
+                    if (s.weight > 0) {
+                        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        wlp.leftMargin = Ui.dp(this, 12);
+                        r3.addView(Ui.tv(this, "权重 " + s.weight, 10, Ui.MUTED, false), wlp);
+                    }
+                    if (!Double.isNaN(s.heat)) {
+                        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        hlp.leftMargin = Ui.dp(this, 12);
+                        r3.addView(Ui.tv(this, "换手 " + String.format(Locale.CHINA, "%.2f%%", s.heat),
+                                10, Ui.MUTED, false), hlp);
+                    }
+                    row.addView(r3);
+                }
             }
-            if (!Double.isNaN(s.heat)) {
-                r2.addView(Ui.tv(this, "   换手 " + String.format(Locale.CHINA, "%.2f%%", s.heat),
-                        10, Ui.MUTED, false));
-            }
-            row.addView(r2);
 
-            if (s.desc != null && !s.desc.isEmpty()) {
+            if (!isLimitMode && s.desc != null && !s.desc.isEmpty()) {
                 TextView d = Ui.tv(this, s.desc, 10.5f, 0xFFAAB4C4, false);
                 d.setMaxLines(3);
                 d.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 d.setPadding(0, Ui.dp(this, 5), 0, 0);
                 row.addView(d);
+            }
+            if (s.concepts != null && !s.concepts.isEmpty()) {
+                TextView fc = Ui.tv(this, "风口概念  " + s.concepts, 10, Ui.GOLD, false);
+                fc.setPadding(0, Ui.dp(this, 4), 0, 0);
+                row.addView(fc);
             }
             Ui.click(row, new Runnable() {
                 public void run() {
@@ -501,19 +642,16 @@ public class ConceptStocksActivity extends Activity {
         return v;
     }
 
-    private void updateSort(TextView a, TextView b, TextView c) {
-        a.setText("涨幅 " + (sortMode == 0 ? (sortAsc ? "↑" : "↓") : ""));
-        b.setText("主力净流入 " + (sortMode == 1 ? (sortAsc ? "↑" : "↓") : ""));
-        c.setText("换手率 " + (sortMode == 2 ? (sortAsc ? "↑" : "↓") : ""));
-        a.setTextColor(sortMode == 0 ? Ui.GOLD : Ui.SUB);
-        b.setTextColor(sortMode == 1 ? Ui.GOLD : Ui.SUB);
-        c.setTextColor(sortMode == 2 ? Ui.GOLD : Ui.SUB);
-        a.setBackground(Ui.bg(sortMode == 0 ? Ui.GOLD_BG : 0xFF171E2A, 8,
-                sortMode == 0 ? 0xFF5D4922 : Ui.LINE, 1, this));
-        b.setBackground(Ui.bg(sortMode == 1 ? Ui.GOLD_BG : 0xFF171E2A, 8,
-                sortMode == 1 ? 0xFF5D4922 : Ui.LINE, 1, this));
-        c.setBackground(Ui.bg(sortMode == 2 ? Ui.GOLD_BG : 0xFF171E2A, 8,
-                sortMode == 2 ? 0xFF5D4922 : Ui.LINE, 1, this));
+    private void updateSort(TextView... btns) {
+        String[] names = {"涨幅", "主力净流入", "换手率", "领涨次数", "权重"};
+        for (int i = 0; i < names.length && i < btns.length; i++) {
+            TextView b = btns[i];
+            if (b == null) continue;
+            b.setText(names[i] + " " + (sortMode == i ? (sortAsc ? "↑" : "↓") : ""));
+            b.setTextColor(sortMode == i ? Ui.GOLD : Ui.SUB);
+            b.setBackground(Ui.bg(sortMode == i ? Ui.GOLD_BG : 0xFF171E2A, 8,
+                    sortMode == i ? 0xFF5D4922 : Ui.LINE, 1, this));
+        }
     }
 
     private View empty(String text, boolean retry) {

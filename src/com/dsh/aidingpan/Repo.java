@@ -1160,6 +1160,7 @@ final class Repo {
             Map<String, Object> sIcon = Json.map(Json.map(root).get("SIcon"));
             Map<String, Object> tIcon = Json.map(Json.map(root).get("TIcon"));
             Map<String, Object> status = Json.map(Json.map(root).get("Status"));
+            Map<String, Object> fkgn = Json.map(Json.map(root).get("fkgn"));
             List<Object> tList = Json.list(Json.map(root).get("T"));
             List<LhbRow> out = new ArrayList<>();
             if (list != null) {
@@ -1184,6 +1185,16 @@ final class Repo {
                     if (tList != null) {
                         for (Object tc : tList) {
                             if (r.code.equals(String.valueOf(tc)) && !r.tags.contains("T")) r.tags.add("T");
+                        }
+                    }
+                    if (fkgn != null) {
+                        Map<String, Object> cm = Json.map(fkgn.get(r.code));
+                        if (cm != null) {
+                            for (Object v : cm.values()) {
+                                String c = v == null ? "" : String.valueOf(v);
+                                if (!c.isEmpty() && !"null".equals(c) && !r.concepts.contains(c)) r.concepts.add(c);
+                                if (r.concepts.size() >= 3) break;
+                            }
                         }
                     }
                     if (!r.code.isEmpty()) out.add(r);
@@ -1321,6 +1332,47 @@ final class Repo {
         return out;
     }
 
+    /** KPL 历史列表没有实时主力，按需并发补全财联社主力净额。 */
+    static void loadMainFlows(List<ConceptStock> rows) {
+        if (rows == null || rows.isEmpty()) return;
+        ExecutorService ex = Executors.newFixedThreadPool(8);
+        List<Future<?>> futures = new ArrayList<>();
+        for (final ConceptStock s : rows) {
+            if (s == null || s.code == null || s.code.length() != 6) continue;
+            futures.add(ex.submit(new Callable<Void>() {
+                public Void call() {
+                    try {
+                        s.mainInflow = loadMainInflow(s.code);
+                    } catch (Throwable ignored) {
+                    }
+                    return null;
+                }
+            }));
+        }
+        long until = System.currentTimeMillis() + 4500L;
+        for (Future<?> f : futures) {
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) break;
+            try { f.get(left, TimeUnit.MILLISECONDS); } catch (Throwable ignored) { }
+        }
+        ex.shutdownNow();
+    }
+
+    /** 财联社个股资金流：主力净额，单位元。 */
+    static double loadMainInflow(String code) throws Exception {
+        String bare = bareCode(code);
+        String pre = (bare.startsWith("6") || bare.startsWith("5") || bare.startsWith("9")) ? "sh" : "sz";
+        String url = clsSigned("https://x-quote.cls.cn/quote/stock/fundflow",
+                "secu_code", pre + bare);
+        String body = Http.get(url, 3000, Http.UA_WEB, CLS_REF);
+        Object root = Json.parse(body);
+        Map<String, Object> data = Json.map(Json.map(root).get("data"));
+        if (data == null) throw new Exception("资金流为空");
+        double v = Json.num(data, "main_fund_diff");
+        if (Double.isNaN(v)) throw new Exception("主力为空");
+        return v;
+    }
+
     static QuoteRow loadStock(String code, String fallbackName) {
         long t = System.currentTimeMillis();
         QuoteRow q = null;
@@ -1370,6 +1422,20 @@ final class Repo {
                 q.volRatio = d.volRatio;
                 if (q.amount <= 0) q.amount = d.amount;
                 if (KPL.equals(q.src)) q.src = "开盘啦 + 同花顺";
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            String tx = Http.get("https://qt.gtimg.cn/q=" + txSymbol(q.code), 2200,
+                    Http.UA_WEB, "https://gu.qq.com/");
+            int p0 = tx.indexOf("=\"");
+            int p1 = p0 < 0 ? -1 : tx.indexOf('"', p0 + 2);
+            if (p0 > 0 && p1 > p0) {
+                String[] f = tx.substring(p0 + 2, p1).split("~");
+                if (f.length > 44) {
+                    double cap = parseD(f[44]) * 1e8;
+                    if (cap > 0) q.marketCap = cap;
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -1881,16 +1947,71 @@ final class Repo {
                     s.pct = Json.num(o, 6);
                     s.heat = Json.num(o, 8);
                     s.marketCap = Json.num(o, 10);
-                    s.mainInflow = Json.num(o, 13);
+                    s.mainInflow = Double.NaN; // 历史接口的主力净额不是实时值，改为不展示
                     s.boards = Json.str(o, 23);
                     s.core = !s.boards.isEmpty() && !"首板".equals(s.boards);
                     if (!s.code.isEmpty() && s.code.length() == 6) out.add(s);
                 }
-                if (!out.isEmpty()) return out;
+                if (!out.isEmpty()) {
+                    refreshKplQuotes(out);
+                    return out;
+                }
             } catch (Throwable ignored) {
             }
         }
-        return out.isEmpty() ? loadKplPlateStocks(name) : out;
+        List<ConceptStock> fallback = loadKplPlateStocks(name);
+        refreshKplQuotes(fallback);
+        return fallback;
+    }
+
+    /** 历史板块成份的价格/换手是上一交易日, 用腾讯实时行情校正。 */
+    private static void refreshKplQuotes(List<ConceptStock> rows) {
+        if (rows == null || rows.isEmpty()) return;
+        int limit = rows.size();
+        StringBuilder sb = new StringBuilder();
+        int start = 0;
+        while (start < limit) {
+            int end = Math.min(start + 100, limit);
+            sb.setLength(0);
+            for (int i = start; i < end; i++) {
+                String c = rows.get(i).code;
+                if (c == null || c.length() != 6) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(txSymbol(c));
+            }
+            if (sb.length() > 0) {
+                try {
+                    String body = Http.get("https://qt.gtimg.cn/q=" + sb, 2500, Http.UA_WEB,
+                            "https://gu.qq.com/");
+                    for (String line : body.split(";")) {
+                        int p = line.indexOf("=\"");
+                        if (p < 0) continue;
+                        int e = line.indexOf('"', p + 2);
+                        if (e < 0) continue;
+                        String[] f = line.substring(p + 2, e).split("~");
+                        if (f.length < 39) continue;
+                        String code = f[2];
+                        double price = parseD(f[3]);
+                        double pct = parseD(f[32]);
+                        double tr = parseD(f[38]);
+                        double vr = parseD(f[49]);
+                        double cmc = parseD(f[45]) * 1e8;
+                        for (ConceptStock r : rows) {
+                            if (code.equals(r.code)) {
+                                if (price > 0) r.price = price;
+                                r.pct = pct;
+                                if (tr > 0) r.heat = tr;
+                                if (vr > 0) r.volRatio = vr;
+                                if (cmc > 0) r.marketCap = cmc;
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            start = end;
+        }
     }
 
     static List<ConceptStock> loadKplPlateStocks(String name) {
@@ -1918,10 +2039,14 @@ final class Repo {
                     s.core = "首板".equals(Json.str(o, 9));
                     if (!s.code.isEmpty() && s.code.length() == 6) out.add(s);
                 }
-                if (!out.isEmpty()) return out;
+                if (!out.isEmpty()) {
+                    refreshKplQuotes(out);
+                    return out;
+                }
             }
         } catch (Throwable ignored) {
         }
+        refreshKplQuotes(out);
         return out;
     }
 
@@ -1974,7 +2099,10 @@ final class Repo {
      */
     static List<ConceptStock> loadLimitPool(boolean up) {
         List<ConceptStock> em = emLimitPool(up);
-        if (!em.isEmpty()) return em;
+        if (!em.isEmpty()) {
+            refreshKplQuotes(em);
+            return em;
+        }
         return clsLimitPool(up);
     }
 
@@ -2008,6 +2136,8 @@ final class Repo {
                 // 封单额 / 首次封板时间 / 形态 / 连板描述
                 s.sealAmount = Json.num(o, "fund");
                 s.heat = Json.num(o, "hs");
+                s.amount = Json.num(o, "amount");
+                s.marketCap = Json.num(o, "tshare");
                 int fbt = Json.toInt(Json.map(o).get("fbt"));
                 s.sealTime = fbt > 0 ? parseHm(fbt) : 0L;
                 int zbc = Json.toInt(Json.map(o).get("zbc"));
@@ -2247,6 +2377,30 @@ final class Repo {
     }
 
     /** 财联社：个股关联板块，返回 标准化名称 -> cls 板块代码。 */
+    /** 自选列表用的轻量风口概念：只取财联社关联板块名称。 */
+    private static String hotConcepts(String code) {
+        try {
+            String sym = clsSymbol(code);
+            String url = clsSigned("https://x-quote.cls.cn/web_quote/stock/assoc_plate",
+                    "secu_code", sym);
+            String body = Http.get(url, 2200, Http.UA_WEB, CLS_REF);
+            Object root = Json.parse(body);
+            List<Object> list = Json.list(Json.map(root).get("data"));
+            if (list == null) return "";
+            StringBuilder b = new StringBuilder();
+            for (Object o : list) {
+                String n = Json.str(o, "secu_name");
+                if (n.isEmpty() || b.indexOf(n) >= 0) continue;
+                if (b.length() > 0) b.append(" · ");
+                b.append(n);
+                if (b.length() > 16) break;
+            }
+            return b.toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     private static Map<String, String> clsAssoc(String code) throws Exception {
         String sym = clsSymbol(code);
         String url = clsSigned("https://x-quote.cls.cn/web_quote/stock/assoc_plate",
@@ -2304,10 +2458,13 @@ final class Repo {
                     s.marketCap = Json.num(o, "cmc");
                     s.mainInflow = Json.num(o, "fundflow");
                     s.heat = Json.num(o, "tr") * 100;
+                    s.leadNum = (int) Json.num(o, "head_num");
+                    s.weight = (int) Json.num(o, "weight");
                     s.core = Json.num(o, "is_core") > 0;
                     if (!s.name.isEmpty() && s.code.length() == 6) out.add(s);
                 }
             }
+            refreshKplQuotes(out);
             return out;
         } catch (Throwable e) {
             return new ArrayList<>();
@@ -2450,7 +2607,7 @@ final class Repo {
 
     static void enrichWatch(List<QuoteRow> rows) {
         if (rows == null || rows.isEmpty()) return;
-        ExecutorService p = Executors.newFixedThreadPool(Math.min(4, rows.size()));
+        ExecutorService p = Executors.newFixedThreadPool(Math.min(6, rows.size()));
         List<Future<?>> fs = new ArrayList<>();
         for (final QuoteRow q : rows) {
             fs.add(p.submit(new Callable<Object>() {
@@ -2459,10 +2616,10 @@ final class Repo {
                         MinuteData m = loadMinute(q.code);
                         q.turnover = m.turnover;
                         q.volRatio = m.volRatio;
-                        q.mainInflow = m.mainInflow;
                         if (Double.isNaN(q.prevClose)) q.prevClose = m.prevClose;
                         if (q.price <= 0) q.price = m.price;
                         if (q.name == null || q.name.isEmpty()) q.name = m.name;
+                        q.concepts = hotConcepts(q.code);
                         q.spark.clear();
                         int n = m.points.size();
                         for (int i = 0; i < 32; i++) {

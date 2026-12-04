@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
     private boolean rankAsc = false;
     private String expandedLhbCode = "";
     private final java.util.Set<String> expandedLive = new java.util.LinkedHashSet<>();
+    private final java.util.Set<String> expandedWatchConcepts = new java.util.LinkedHashSet<>();
     private final java.util.Set<String> rankExclude = new java.util.LinkedHashSet<>();
     private List<QuoteRow> watchRows;
     private boolean watchLoading;
@@ -643,6 +644,15 @@ public class MainActivity extends Activity {
         i.putExtra("name", up ? "今日涨停" : "今日跌停");
         i.putExtra("source", up ? "涨停池" : "跌停池");
         i.putExtra("pct", 0);
+        if (snap != null) {
+            StringBuilder cb = new StringBuilder();
+            for (LimitRow l : snap.limits) {
+                if (l.sector == null || l.sector.isEmpty()) continue;
+                if (cb.length() > 0) cb.append('\n');
+                cb.append(l.code).append('|').append(l.sector);
+            }
+            i.putExtra("concepts", cb.toString());
+        }
         startActivity(i);
     }
 
@@ -1119,7 +1129,7 @@ public class MainActivity extends Activity {
         root.addView(Ui.spacer(this, 16));
         LinearLayout tip = Ui.card2(this);
         tip.addView(Ui.bold(this, "使用说明", 13, Ui.TEXT));
-        TextView note = Ui.tv(this, "盘面要点由本地规则根据实时行情生成，不调用外部大模型，不构成投资建议。数据源：开盘啦优先，财联社 / 同花顺兜底。",
+        TextView note = Ui.tv(this, "盘面要点由本地规则根据实时行情生成，不调用外部大模型，不构成投资建议。数据源：开盘啦（盘面/板块/龙虎榜）、财联社（市场概况/焦点看盘/资金流）、腾讯（分时/K线）、东方财富（涨跌停池）、同花顺（报价兜底）。",
                 11, Ui.SUB, false);
         note.setPadding(0, Ui.dp(this, 6), 0, 0);
         tip.addView(note);
@@ -1519,12 +1529,18 @@ public class MainActivity extends Activity {
         if (tab == TAB_WATCH) renderCurrent();
         io.execute(new Runnable() {
             public void run() {
-                List<QuoteRow> rows = Repo.loadWatch(MainActivity.this);
-                Repo.enrichWatch(rows);
-                final List<QuoteRow> out = rows;
+                final List<QuoteRow> rows = Repo.loadWatch(MainActivity.this);
+                // 先展示基础报价，再异步补换手、量比与分时走势。
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        watchRows = out;
+                        watchRows = rows;
+                        if (tab == TAB_WATCH) renderCurrent();
+                    }
+                });
+                Repo.enrichWatch(rows);
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        watchRows = rows;
                         watchLoading = false;
                         if (refreshView != null) refreshView.setLoading(false);
                         if (tab == TAB_WATCH) renderCurrent();
@@ -1598,7 +1614,7 @@ public class MainActivity extends Activity {
 
         if (watchRows == null) {
             LinearLayout loading = emptyCard(watchLoading ? "正在加载分时预览" : "等待行情",
-                    "正在批量获取换手、量比、主力净流入和分时走势。", null, null);
+                    "正在批量获取换手、量比、分时走势和风口概念。", null, null);
             root.addView(loading);
             return sv;
         }
@@ -1751,6 +1767,9 @@ public class MainActivity extends Activity {
         body.setMinimumHeight(Ui.dp(this, 52));
         LinearLayout nameRow = Ui.row(this);
         nameRow.addView(Ui.tv(this, q.name, 15, Ui.TEXT, true));
+        TextView codeV = Ui.tv(this, "  " + q.code, 9.5f, Ui.MUTED, false);
+        codeV.setPadding(0, Ui.dp(this, 2), 0, 0);
+        nameRow.addView(codeV);
         if (q.pct >= 9.8) {
             TextView limit = Ui.pill(this, "涨停", 0xFFFF8C8C, 0xFF32171A);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1759,17 +1778,38 @@ public class MainActivity extends Activity {
             nameRow.addView(limit, lp);
         }
         body.addView(nameRow);
-        String meta = q.code
-                + " · 换手 " + (Double.isNaN(q.turnover) ? "--" : String.format(Locale.CHINA, "%.2f%%", q.turnover))
+        String meta = "换手 " + (Double.isNaN(q.turnover) ? "--" : String.format(Locale.CHINA, "%.2f%%", q.turnover))
                 + " · 量比 " + (Double.isNaN(q.volRatio) ? "--" : String.format(Locale.CHINA, "%.2f", q.volRatio));
         TextView metaV = Ui.tv(this, meta, 10, Ui.MUTED, false);
         metaV.setPadding(0, Ui.dp(this, 1), 0, 0);
         body.addView(metaV);
-        String main = "主力 " + (Double.isNaN(q.mainInflow) ? "--" : (q.mainInflow >= 0 ? "+" : "") + Ui.money(q.mainInflow))
-                + " · 涨速 --";
-        TextView mainV = Ui.tv(this, main, 10, Ui.pctColor(q.mainInflow), false);
-        mainV.setPadding(0, Ui.dp(this, 1), 0, 0);
-        body.addView(mainV);
+        String conceptText = q.concepts == null || q.concepts.isEmpty() ? "--" : q.concepts;
+        LinearLayout conceptRow = Ui.row(this);
+        conceptRow.setPadding(0, Ui.dp(this, 1), 0, 0);
+        conceptRow.addView(Ui.tv(this, "风口 ", 10, Ui.GOLD, false));
+        final boolean[] conceptOpen = {expandedWatchConcepts.contains(q.code)};
+        final TextView conceptV = Ui.tv(this, conceptText, 10, Ui.GOLD, false);
+        conceptV.setMaxLines(conceptOpen[0] ? Integer.MAX_VALUE : 1);
+        conceptV.setEllipsize(conceptOpen[0] ? null : TextUtils.TruncateAt.END);
+        conceptRow.addView(conceptV, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (conceptText.length() > 12) {
+            final TextView toggle = Ui.tv(this, conceptOpen[0] ? "收起" : "展开", 9, Ui.BLUE, true);
+            toggle.setPadding(Ui.dp(this, 6), 0, 0, 0);
+            final Runnable act = new Runnable() {
+                public void run() {
+                    conceptOpen[0] = !conceptOpen[0];
+                    if (conceptOpen[0]) expandedWatchConcepts.add(q.code);
+                    else expandedWatchConcepts.remove(q.code);
+                    conceptV.setMaxLines(conceptOpen[0] ? Integer.MAX_VALUE : 1);
+                    conceptV.setEllipsize(conceptOpen[0] ? null : TextUtils.TruncateAt.END);
+                    toggle.setText(conceptOpen[0] ? "收起" : "展开");
+                }
+            };
+            Ui.click(conceptV, act);
+            Ui.click(toggle, act);
+            conceptRow.addView(toggle);
+        }
+        body.addView(conceptRow);
         row.addView(body, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         SparkView spark = new SparkView(this);
@@ -2111,6 +2151,16 @@ public class MainActivity extends Activity {
             String meta = "成交 " + Ui.money(r.turnover) + " · 换手 " + String.format(Locale.CHINA, "%.1f%%", r.ratio)
                     + (r.joinNum > 0 ? " · " + r.joinNum + "家席位" : "");
             body.addView(Ui.tv(this, meta, 9.5f, Ui.MUTED, false));
+            if (!r.concepts.isEmpty()) {
+                StringBuilder cb = new StringBuilder("风口概念 ");
+                for (int ci = 0; ci < r.concepts.size(); ci++) {
+                    if (ci > 0) cb.append(" · ");
+                    cb.append(r.concepts.get(ci));
+                }
+                TextView conceptLine = Ui.tv(this, cb.toString(), 9, Ui.GOLD, false);
+                conceptLine.setPadding(0, Ui.dp(this, 3), 0, 0);
+                body.addView(conceptLine);
+            }
             row.addView(body, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             LinearLayout net = Ui.col(this);
             net.setGravity(Gravity.END);
@@ -2267,18 +2317,18 @@ public class MainActivity extends Activity {
     private View buildSettingsPage() {
         ScrollView sv = pageScroll();
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
-        pageHeader(root, "设置", "Ai盯盘 v1.0.16 · 数据与盯盘偏好", false);
+        pageHeader(root, "设置", "Ai盯盘 v1.0.35 · 数据与盯盘偏好", false);
 
         LinearLayout source = Ui.card(this);
         source.addView(Ui.bold(this, "数据源与兜底", 15, Ui.TEXT));
         source.addView(Ui.tv(this, "每个数据块独立降级；主源失败时自动切换，不阻塞页面。",
                 11, Ui.SUB, false));
         source.addView(Ui.spacer(this, 10));
-        source.addView(sourceRow("1", "开盘啦", "指数 · 板块强度 · 直播 · 涨停池 · 龙虎榜 · 个股报价", Ui.GOLD));
+        source.addView(sourceRow("1", "开盘啦", "指数 · 板块强度 · 直播 · 龙虎榜 · 个股报价 · 板块完整成份", Ui.GOLD));
         source.addView(sourceRow("2", "东方财富", "涨停池 / 跌停池", Ui.UP));
-        source.addView(sourceRow("3", "同花顺", "指数 · 涨停池 · 个股报价", Ui.DOWN));
-        source.addView(sourceRow("4", "财联社", "市场概况（上涨/下跌/涨跌停/热度） · 板块强度 · 焦点看盘 · 概念完整成份股", Ui.BLUE));
-        source.addView(sourceRow("5", "腾讯财经", "个股分时 · 日/周/月/60分/15分 K 线", 0xFF6DD3FF));
+        source.addView(sourceRow("3", "同花顺", "指数备用 · 个股报价 · 涨停池兜底", Ui.DOWN));
+        source.addView(sourceRow("4", "财联社", "市场概况 · 板块强度 · 焦点看盘 · 概念完整成份 · 领涨/权重/总市值 · 个股主力净额", Ui.BLUE));
+        source.addView(sourceRow("5", "腾讯财经", "个股分时 · 资金博弈 · 日/周/月/60分/15分 K 线 · 总市值/换手校正", 0xFF6DD3FF));
         root.addView(source);
         root.addView(Ui.spacer(this, 14));
 
@@ -2365,7 +2415,7 @@ public class MainActivity extends Activity {
 
         LinearLayout about = Ui.card(this);
         about.addView(Ui.bold(this, "关于 Ai盯盘", 15, Ui.TEXT));
-        about.addView(Ui.tv(this, "版本 1.0.16 · 包名 com.dsh.aidingpan\n"
+        about.addView(Ui.tv(this, "版本 1.0.35 · 包名 com.dsh.aidingpan\n"
                 + "数据来自公开行情接口，仅供学习与看盘参考，不构成任何投资建议。\n"
                 + "行情有延迟风险，请以券商交易软件为准。", 10.5f, Ui.SUB, false));
         root.addView(about);
