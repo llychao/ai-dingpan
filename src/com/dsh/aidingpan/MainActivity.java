@@ -67,6 +67,12 @@ public class MainActivity extends Activity {
     private boolean clsLoading;
     private int liveScroll = 0;
     private ScrollView liveScrollView;
+    private ScrollView watchScrollView;
+    private int watchScroll = 0;
+    private int watchShown = 10;
+    private LinearLayout watchCard;
+    private TextView watchFooter;
+    private long watchLast = 0;
     private TextView headerSub;
     private Ui.RefreshView refreshView;
     private int limitFilter = 0;
@@ -106,8 +112,11 @@ public class MainActivity extends Activity {
             long now = System.currentTimeMillis();
             long interval = refreshInterval();
             // 龙虎榜为收盘后静态榜单,不参与自动刷新,也不受"刷新频率"设置控制
-            boolean autoTab = tab == TAB_RADAR || tab == TAB_LIVE;
-            if (autoTab && !loading && now - lastLoad > interval) refresh(false);
+            boolean autoTab = tab == TAB_RADAR || tab == TAB_LIVE || tab == TAB_WATCH;
+            if (autoTab && !loading && now - lastLoad > interval) {
+                if (tab == TAB_WATCH && !watchLoading && now - watchLast > interval) loadWatch();
+                else if (tab != TAB_WATCH) refresh(false);
+            }
             if (tab == TAB_AI && !rankingLoading && now - rankLast > 3000L) loadRankings();
             h.postDelayed(this, 1000);
         }
@@ -229,6 +238,7 @@ public class MainActivity extends Activity {
     private void selectTab(int t) {
         if (t == tab && content.getChildCount() > 0) return;
         if (tab == TAB_LIVE && liveScrollView != null) liveScroll = liveScrollView.getScrollY();
+        if (tab == TAB_WATCH && watchScrollView != null) watchScroll = watchScrollView.getScrollY();
         tab = t;
         liveScrollView = null;
         headerSub = null;
@@ -240,9 +250,13 @@ public class MainActivity extends Activity {
     private void renderCurrent() {
         if (content == null) return;
         if (tab == TAB_LIVE && liveScrollView != null) liveScroll = liveScrollView.getScrollY();
+        if (tab == TAB_WATCH && watchScrollView != null) watchScroll = watchScrollView.getScrollY();
         content.removeAllViews();
         headerSub = null;
         liveScrollView = null;
+        watchScrollView = null;
+        watchCard = null;
+        watchFooter = null;
         switch (tab) {
             case TAB_AI:
                 content.addView(buildAiPage());
@@ -371,6 +385,10 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout pageHeader(LinearLayout root, String title, String sub, boolean dot) {
+        return pageHeader(root, title, sub, dot, true);
+    }
+
+    private LinearLayout pageHeader(LinearLayout root, String title, String sub, boolean dot, boolean showRefresh) {
         LinearLayout top = Ui.row(this);
         top.setPadding(0, 0, Ui.dp(this, 50), 0);
         TextView t = Ui.bold(this, title, 27, Ui.TEXT);
@@ -391,16 +409,20 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        Ui.RefreshView refresh = new Ui.RefreshView(this);
-        refresh.setLoading(loading);
-        refresh.setBackground(Ui.bg(0xFF151B26, 20, Ui.LINE, 1, this));
-        top.addView(refresh, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-        Ui.click(refresh, new Runnable() {
-            public void run() {
-                refresh(true);
-            }
-        });
-        refreshView = refresh;
+        if (showRefresh) {
+            Ui.RefreshView refresh = new Ui.RefreshView(this);
+            refresh.setLoading(loading);
+            refresh.setBackground(Ui.bg(0xFF151B26, 20, Ui.LINE, 1, this));
+            top.addView(refresh, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+            Ui.click(refresh, new Runnable() {
+                public void run() {
+                    refresh(true);
+                }
+            });
+            refreshView = refresh;
+        } else {
+            refreshView = null;
+        }
         root.addView(top);
 
         headerSub = Ui.tv(this, sub, 12, Ui.SUB, false);
@@ -1542,6 +1564,7 @@ public class MainActivity extends Activity {
                     public void run() {
                         watchRows = rows;
                         watchLoading = false;
+                        watchLast = System.currentTimeMillis();
                         if (refreshView != null) refreshView.setLoading(false);
                         if (tab == TAB_WATCH) renderCurrent();
                     }
@@ -1552,6 +1575,7 @@ public class MainActivity extends Activity {
 
     private View buildWatchPage() {
         ScrollView sv = pageScroll();
+        watchScrollView = sv;
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
 
         LinearLayout top = Ui.row(this);
@@ -1620,13 +1644,23 @@ public class MainActivity extends Activity {
         }
 
         List<QuoteRow> display = displayWatchRows();
+        if (watchShown < 10) watchShown = 10;
+        if (watchShown > display.size()) watchShown = display.size();
         LinearLayout card = Ui.card(this);
         card.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 2));
-        for (int i = 0; i < display.size(); i++) {
-            final QuoteRow q = display.get(i);
-            card.addView(watchRow(q, i, display.size()));
+        watchCard = card;
+        for (int i = 0; i < watchShown; i++) {
+            card.addView(watchRow(display.get(i), i, display.size()));
         }
         root.addView(card);
+
+        watchFooter = Ui.tv(this, watchShown < display.size() ? "上滑加载更多…" : "", 10, Ui.MUTED, false);
+        watchFooter.setGravity(Gravity.CENTER);
+        watchFooter.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        Ui.click(watchFooter, new Runnable() {
+            public void run() { appendWatchRows(); }
+        });
+        root.addView(watchFooter);
 
         TextView addBottom = Ui.tv(this, "＋  添加自选股", 13, Ui.GOLD, true);
         addBottom.setGravity(Gravity.CENTER_VERTICAL);
@@ -1636,11 +1670,43 @@ public class MainActivity extends Activity {
         });
         root.addView(addBottom);
 
-        TextView note = Ui.tv(this, "换手、量比来自腾讯分时；主力为分时大单估算，仅供参考。",
+        TextView note = Ui.tv(this, "换手、量比来自腾讯分时；风口概念来自财联社；行情仅供参考。",
                 9.5f, Ui.MUTED, false);
         note.setPadding(0, Ui.dp(this, 2), 0, 0);
         root.addView(note);
+
+        sv.getViewTreeObserver().addOnScrollChangedListener(new android.view.ViewTreeObserver.OnScrollChangedListener() {
+            public void onScrollChanged() {
+                if (watchScrollView != null) watchScroll = watchScrollView.getScrollY();
+                if (watchScrollView == null || watchScrollView.getChildAt(0) == null) return;
+                int remain = watchScrollView.getChildAt(0).getHeight()
+                        - watchScrollView.getScrollY() - watchScrollView.getHeight();
+                if (remain < Ui.dp(MainActivity.this, 220)) appendWatchRows();
+            }
+        });
+        sv.post(new Runnable() {
+            public void run() {
+                if (watchScrollView != null) watchScrollView.scrollTo(0, watchScroll);
+            }
+        });
         return sv;
+    }
+
+    private void appendWatchRows() {
+        if (tab != TAB_WATCH || watchRows == null || watchCard == null) return;
+        List<QuoteRow> display = displayWatchRows();
+        if (watchShown >= display.size()) {
+            if (watchFooter != null) watchFooter.setText("");
+            return;
+        }
+        int next = Math.min(watchShown + 10, display.size());
+        for (int i = watchShown; i < next; i++) {
+            watchCard.addView(watchRow(display.get(i), i, display.size()));
+        }
+        watchShown = next;
+        if (watchFooter != null) {
+            watchFooter.setText(watchShown < display.size() ? "上滑加载更多…" : "");
+        }
     }
 
     private View watchIcon(String text, final Runnable action) {
@@ -2081,7 +2147,7 @@ public class MainActivity extends Activity {
         ScrollView sv = pageScroll();
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
         String lhbDay = lhbDay();
-        pageHeader(root, "龙虎榜", lhbDay + " · 上榜 · 开盘啦", false);
+        pageHeader(root, "龙虎榜", lhbDay + " · 上榜 · 开盘啦", false, false);
         if (snap == null || snap.lhb.isEmpty()) {
             root.addView(emptyCard("龙虎榜暂未更新", "开盘啦通常在收盘后发布当日榜单。收盘前可能为空。",
                     "立即刷新", new Runnable() {
@@ -2316,8 +2382,9 @@ public class MainActivity extends Activity {
 
     private View buildSettingsPage() {
         ScrollView sv = pageScroll();
+        if (sv instanceof Ui.PullScrollView) ((Ui.PullScrollView) sv).setRefreshEnabled(false);
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
-        pageHeader(root, "设置", "Ai盯盘 v1.0.35 · 数据与盯盘偏好", false);
+        pageHeader(root, "设置", "Ai盯盘 v1.0.38 · 数据与盯盘偏好", false, false);
 
         LinearLayout source = Ui.card(this);
         source.addView(Ui.bold(this, "数据源与兜底", 15, Ui.TEXT));
@@ -2415,9 +2482,23 @@ public class MainActivity extends Activity {
 
         LinearLayout about = Ui.card(this);
         about.addView(Ui.bold(this, "关于 Ai盯盘", 15, Ui.TEXT));
-        about.addView(Ui.tv(this, "版本 1.0.35 · 包名 com.dsh.aidingpan\n"
-                + "数据来自公开行情接口，仅供学习与看盘参考，不构成任何投资建议。\n"
-                + "行情有延迟风险，请以券商交易软件为准。", 10.5f, Ui.SUB, false));
+        about.addView(Ui.tv(this, "版本 1.0.38 · 包名 com.dsh.aidingpan", 10.5f, Ui.SUB, false));
+        TextView dev = Ui.tv(this, "开发者 GitHub：@llychao/ai-dingpan", 10.5f, Ui.BLUE, true);
+        dev.setPadding(0, Ui.dp(this, 6), 0, 0);
+        Ui.click(dev, new Runnable() {
+            public void run() {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://github.com/llychao/ai-dingpan")));
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        about.addView(dev);
+        TextView aboutNote = Ui.tv(this, "数据来自公开行情接口，仅供学习与看盘参考，不构成任何投资建议。\n"
+                + "行情有延迟风险，请以券商交易软件为准。", 10.5f, Ui.SUB, false);
+        aboutNote.setPadding(0, Ui.dp(this, 6), 0, 0);
+        about.addView(aboutNote);
         root.addView(about);
         return sv;
     }

@@ -347,6 +347,7 @@ final class Ui {
         private float pull;
         private boolean tracking;
         private boolean refreshing;
+        private boolean refreshEnabled = true;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         PullScrollView(Context c) {
@@ -360,11 +361,20 @@ final class Ui {
             listener = l;
         }
 
+        void setRefreshEnabled(boolean enabled) {
+            refreshEnabled = enabled;
+            if (!enabled) {
+                pull = 0;
+                refreshing = false;
+                invalidate();
+            }
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent e) {
             if (e.getAction() == MotionEvent.ACTION_DOWN) {
                 downY = e.getY();
-                tracking = getScrollY() <= 0 && !refreshing;
+                tracking = refreshEnabled && getScrollY() <= 0 && !refreshing;
                 pull = 0;
             } else if (tracking) {
                 float dy = e.getY() - downY;
@@ -395,7 +405,7 @@ final class Ui {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (pull <= 0 && !refreshing) return;
+            if (!refreshEnabled || (pull <= 0 && !refreshing)) return;
             float h = dp(getContext(), 30);
             float top = dp(getContext(), 8);
             float left = (getWidth() - dp(getContext(), 116)) / 2f;
