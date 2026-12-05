@@ -2391,20 +2391,7 @@ public class MainActivity extends Activity {
         ScrollView sv = pageScroll();
         if (sv instanceof Ui.PullScrollView) ((Ui.PullScrollView) sv).setRefreshEnabled(false);
         LinearLayout root = (LinearLayout) ((ViewGroup) sv.getChildAt(0));
-        pageHeader(root, "设置", "Ai盯盘 v1.0.42 · 数据与盯盘偏好", false, false);
-
-        LinearLayout source = Ui.card(this);
-        source.addView(Ui.bold(this, "数据源与兜底", 15, Ui.TEXT));
-        source.addView(Ui.tv(this, "每个数据块独立降级；主源失败时自动切换，不阻塞页面。",
-                11, Ui.SUB, false));
-        source.addView(Ui.spacer(this, 10));
-        source.addView(sourceRow("1", "开盘啦", "指数 · 板块强度 · 直播 · 龙虎榜 · 个股报价 · 板块完整成份", Ui.GOLD));
-        source.addView(sourceRow("2", "东方财富", "涨停池 / 跌停池", Ui.UP));
-        source.addView(sourceRow("3", "同花顺", "指数备用 · 个股报价 · 涨停池兜底", Ui.DOWN));
-        source.addView(sourceRow("4", "财联社", "市场概况 · 板块强度 · 焦点看盘 · 概念完整成份 · 领涨/权重/总市值 · 个股主力净额", Ui.BLUE));
-        source.addView(sourceRow("5", "腾讯财经", "个股分时 · 资金博弈 · 日/周/月/60分/15分 K 线 · 总市值/换手校正", 0xFF6DD3FF));
-        root.addView(source);
-        root.addView(Ui.spacer(this, 14));
+        pageHeader(root, "设置", "Ai盯盘 v1.0.43 · 数据与盯盘偏好", false, false);
 
         LinearLayout refresh = Ui.card(this);
         refresh.addView(Ui.bold(this, "刷新频率", 15, Ui.TEXT));
@@ -2439,6 +2426,19 @@ public class MainActivity extends Activity {
         rt2.setPadding(0, Ui.dp(this, 3), 0, 0);
         refresh.addView(rt2);
         root.addView(refresh);
+        root.addView(Ui.spacer(this, 14));
+
+        LinearLayout source = Ui.card(this);
+        source.addView(Ui.bold(this, "数据源与兜底", 15, Ui.TEXT));
+        source.addView(Ui.tv(this, "每个数据块独立降级；主源失败时自动切换，不阻塞页面。",
+                11, Ui.SUB, false));
+        source.addView(Ui.spacer(this, 10));
+        source.addView(sourceRow("1", "开盘啦", "指数 · 板块强度 · 直播 · 龙虎榜 · 个股报价 · 板块完整成份", Ui.GOLD));
+        source.addView(sourceRow("2", "东方财富", "涨停池 / 跌停池", Ui.UP));
+        source.addView(sourceRow("3", "同花顺", "指数备用 · 个股报价 · 涨停池兜底", Ui.DOWN));
+        source.addView(sourceRow("4", "财联社", "市场概况 · 板块强度 · 焦点看盘 · 概念完整成份 · 领涨/权重/总市值 · 个股主力净额", Ui.BLUE));
+        source.addView(sourceRow("5", "腾讯财经", "个股分时 · 资金博弈 · 日/周/月/60分/15分 K 线 · 总市值/换手校正", 0xFF6DD3FF));
+        root.addView(source);
         root.addView(Ui.spacer(this, 14));
 
         LinearLayout test = Ui.card(this);
@@ -2489,7 +2489,7 @@ public class MainActivity extends Activity {
 
         LinearLayout about = Ui.card(this);
         about.addView(Ui.bold(this, "关于 Ai盯盘", 15, Ui.TEXT));
-        about.addView(Ui.tv(this, "版本 1.0.42 · 包名 com.dsh.aidingpan", 10.5f, Ui.SUB, false));
+        about.addView(Ui.tv(this, "版本 1.0.43 · 包名 com.dsh.aidingpan", 10.5f, Ui.SUB, false));
         TextView dev = Ui.tv(this, "开发者 GitHub：@llychao/ai-dingpan", 10.5f, Ui.BLUE, true);
         dev.setPadding(0, Ui.dp(this, 6), 0, 0);
         Ui.click(dev, new Runnable() {
